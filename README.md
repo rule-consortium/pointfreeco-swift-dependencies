@@ -20,6 +20,8 @@ Code that is written against Point-Free's library can move to rule.codes' stack 
 .product(name: "Dependencies", package: "pointfreeco-swift-dependencies")
 ```
 
+Name the branch `main`. This repository is a GitHub fork, so it still holds the version tags of Point-Free's library, and a version requirement would resolve to their code.
+
 ## What it does not have
 
 - The macros `@DependencyClient`, `@DependencyEndpoint` and `@DependencyEntry`. rule.codes declares a contract with `@Interface` ([interface](https://github.com/rule-codes/interface)).
