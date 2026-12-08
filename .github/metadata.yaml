@@ -1,0 +1,5 @@
+description: "Point-Free's swift-dependencies API over rule.codes' dependency, as a drop-in replacement."
+homepage: "https://rule.codes"
+layer: fork
+upstream: "https://github.com/pointfreeco/swift-dependencies"
+matches: "1.17.2"
