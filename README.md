@@ -15,7 +15,7 @@ Code that is written against Point-Free's library can move to rule.codes' stack 
 | `DependenciesTestSupport`: `.dependency(_:_:)`, `.dependencies { }` | `Dependency Test Support` |
 
 ```swift
-.package(url: "https://github.com/rule-consortium/pointfreeco-swift-dependencies", branch: "main")
+.package(url: "https://github.com/rule-forks/pointfreeco-swift-dependencies", branch: "main")
 
 .product(name: "Dependencies", package: "pointfreeco-swift-dependencies")
 ```
