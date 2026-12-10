@@ -1,5 +1,6 @@
 // swift-tools-version: 6.4
 
+import CompilerPluginSupport
 import PackageDescription
 
 let package = Package(
@@ -13,23 +14,57 @@ let package = Package(
     ],
     products: [
         .library(name: "Dependencies", targets: ["Dependencies"]),
+        .library(name: "DependenciesMacros", targets: ["DependenciesMacros"]),
         .library(name: "DependenciesTestSupport", targets: ["DependenciesTestSupport"]),
     ],
+    traits: [
+        "Clocks",
+        "CombineSchedulers",
+        "Foundation",
+        "FoundationNetworking",
+        .default(enabledTraits: ["Clocks", "CombineSchedulers", "Foundation", "FoundationNetworking"]),
+    ],
     dependencies: [
-        .package(url: "https://github.com/rule-codes/dependency", branch: "main")
+        .package(url: "https://github.com/rule-codes/dependency", branch: "main"),
+        .package(url: "https://github.com/rule-codes/environment", branch: "main", traits: ["Dependency"]),
+        .package(url: "https://github.com/rule-forks/pointfreeco-combine-schedulers", branch: "main"),
+        .package(url: "https://github.com/rule-forks/pointfreeco-swift-clocks", branch: "main"),
+        .package(url: "https://github.com/rule-forks/pointfreeco-swift-concurrency-extras", branch: "main"),
+        .package(url: "https://github.com/rule-forks/pointfreeco-swift-issue-reporting", branch: "main"),
+        .package(url: "https://github.com/swiftlang/swift-syntax", "509.0.0"..<"605.0.0"),
     ],
     targets: [
         .target(
+            name: "DependenciesTestObserver",
+            dependencies: [
+                .product(name: "IssueReporting", package: "pointfreeco-swift-issue-reporting")
+            ]
+        ),
+        .target(
             name: "Dependencies",
             dependencies: [
-                .product(name: "Dependency", package: "dependency")
+                .product(name: "Dependency", package: "dependency"),
+                .product(name: "Environment Dependency", package: "environment"),
+                .product(
+                    name: "Clocks",
+                    package: "pointfreeco-swift-clocks",
+                    condition: .when(traits: ["Clocks"])
+                ),
+                .product(
+                    name: "CombineSchedulers",
+                    package: "pointfreeco-combine-schedulers",
+                    condition: .when(traits: ["CombineSchedulers"])
+                ),
+                .product(name: "ConcurrencyExtras", package: "pointfreeco-swift-concurrency-extras"),
+                .product(name: "IssueReporting", package: "pointfreeco-swift-issue-reporting"),
             ]
         ),
         .target(
             name: "DependenciesTestSupport",
             dependencies: [
                 .target(name: "Dependencies"),
-                .product(name: "Dependency Test Support", package: "dependency"),
+                .product(name: "ConcurrencyExtras", package: "pointfreeco-swift-concurrency-extras"),
+                .product(name: "IssueReportingTestSupport", package: "pointfreeco-swift-issue-reporting"),
             ]
         ),
         .testTarget(
@@ -37,20 +72,60 @@ let package = Package(
             dependencies: [
                 .target(name: "Dependencies"),
                 .target(name: "DependenciesTestSupport"),
+                .product(name: "IssueReportingTestSupport", package: "pointfreeco-swift-issue-reporting"),
+            ],
+            exclude: ["Dependencies.xctestplan"]
+        ),
+        .target(
+            name: "DependenciesMacros",
+            dependencies: [
+                .target(name: "DependenciesMacrosPlugin"),
+                .product(name: "IssueReporting", package: "pointfreeco-swift-issue-reporting"),
+            ]
+        ),
+        .macro(
+            name: "DependenciesMacrosPlugin",
+            dependencies: [
+                .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
+                .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
             ]
         ),
     ],
     swiftLanguageModes: [.v6]
 )
 
-for target in package.targets {
+#if !os(macOS) && !os(WASI)
+    package.products.append(
+        .library(
+            name: "DependenciesTestObserver",
+            type: .dynamic,
+            targets: ["DependenciesTestObserver"]
+        )
+    )
+#endif
+
+for target in package.targets where ![.system, .binary, .plugin, .macro, .test].contains(target.type) {
     target.swiftSettings =
         (target.swiftSettings ?? []) + [
+            .strictMemorySafety(),
             .enableUpcomingFeature("ExistentialAny"),
             .enableUpcomingFeature("InternalImportsByDefault"),
             .enableUpcomingFeature("MemberImportVisibility"),
             .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
             .enableUpcomingFeature("InferIsolatedConformances"),
+            .enableExperimentalFeature("Lifetimes"),
             .treatAllWarnings(as: .error),
+        ]
+}
+
+for target in package.targets where [.macro, .test].contains(target.type) {
+    target.swiftSettings =
+        (target.swiftSettings ?? []) + [
+            .enableUpcomingFeature("ExistentialAny"),
+            .enableUpcomingFeature("ImmutableWeakCaptures"),
+            .enableUpcomingFeature("InferIsolatedConformances"),
+            .enableUpcomingFeature("InternalImportsByDefault"),
+            .enableUpcomingFeature("MemberImportVisibility"),
+            .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
         ]
 }
