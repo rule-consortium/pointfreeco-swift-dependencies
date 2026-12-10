@@ -1,3 +1,5 @@
+import Dependency
+
 extension DependencyValues {
     /// The current dependency context.
     ///
@@ -15,8 +17,16 @@ extension DependencyValues {
     /// }
     /// ```
     public var context: DependencyContext {
-        get { self[DependencyContextKey.self] }
-        set { self[DependencyContextKey.self] = newValue }
+        get { storage.mode.map(DependencyContext.init) ?? self[DependencyContextKey.self] }
+        set {
+            // A prepared context is a prepared value of Point-Free's key; a context set on the values is their mode
+            // in rule.codes' `Dependency`.
+            if DependencyValues.isPreparing {
+                self[DependencyContextKey.self] = newValue
+            } else {
+                storage.mode = newValue.mode
+            }
+        }
     }
 }
 

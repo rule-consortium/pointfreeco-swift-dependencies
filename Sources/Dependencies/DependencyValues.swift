@@ -134,6 +134,7 @@ public struct DependencyValues: Sendable {
     }
 
     /// The overrides, as values of rule.codes' `Dependency`. The object that holds the roots travels with them.
+    /// Their mode is the context that a scope or a caller set, and `nil` when none did.
     var storage: __Dependency.Values
 
     @_spi(Internals)
@@ -198,10 +199,10 @@ public struct DependencyValues: Sendable {
         function function: StaticString = #function
     ) -> Key.Value {
         get {
-            guard let dependency = self.storage[CachedValues.Override<Key>.self]
+            guard self.storage.contains(CachedValues.Slot<Key, CachedValues.Scoped>.self)
             else {
                 let context =
-                    self.storage[CachedValues.Override<DependencyContextKey>.self]
+                    self.storage.mode.map(DependencyContext.init)
                     ?? self.cachedValues.value(
                         for: DependencyContextKey.self,
                         context: defaultContext,
@@ -251,21 +252,23 @@ public struct DependencyValues: Sendable {
                     #endif
                 }
             }
-            return dependency
+            return self.storage[CachedValues.Slot<Key, CachedValues.Scoped>.self]
         }
         set {
             guard DependencyValues.isPreparing else {
-                self.storage[CachedValues.Override<Key>.self] = newValue
+                self.storage[CachedValues.Slot<Key, CachedValues.Scoped>.self] = newValue
                 return
             }
             cachedValues.lock.lock()
             defer { cachedValues.lock.unlock() }
             let cacheKey = CachedValues.CacheKey(id: TypeIdentifier(key), context: context)
-            let existingValue = cachedValues.cached[cacheKey]
+            // Point-Free's rule: a dependency is prepared once, and not after it was read. The root says whether it
+            // was read; `cached` says which preparation set it.
+            let preparation = cachedValues.cached[cacheKey]?.preparationID
             guard
-                existingValue == nil
-                    || existingValue?.preparationID == DependencyValues.preparationID
-                    || (context == .preview && existingValue?.preparationID == nil)
+                (preparation == nil && !cachedValues.keeps(Key.self, cacheKey: cacheKey))
+                    || (preparation != nil && preparation == DependencyValues.preparationID)
+                    || (context == .preview && preparation == nil)
             else {
                 if context != .preview {
                     #if DEBUG
@@ -491,10 +494,13 @@ public final class CachedValues: @unchecked Sendable {
         let id: TypeIdentifier
         let context: DependencyContext
         let testIdentifier: TestContext.Testing.Test.ID?
+        /// A root that rule.codes' code bound around this read, such as the root of its `.dependencies` trait.
+        let root: ObjectIdentifier?
 
         init(id: TypeIdentifier, context: DependencyContext) {
             self.id = id
             self.context = context
+            self.root = CachedValues.bound.map { ObjectIdentifier($0) }
             switch TestContext.current {
             case .swiftTesting(.some(let testing)):
                 self.testIdentifier = testing.test.id
@@ -513,18 +519,14 @@ public final class CachedValues: @unchecked Sendable {
         let preparationID: Foundation.UUID?
     }
 
-    /// A key of rule.codes' `Dependency` that holds the override of a Point-Free key, or `nil` when no scope set
-    /// one.
-    enum Override<Key: TestDependencyKey>: __Dependency.Key {
-        static var liveValue: Key.Value? { nil }
-    }
-
+    enum Scoped {}
     enum Live {}
     enum Preview {}
     enum Test {}
 
-    /// A key of rule.codes' `Dependency` that holds a Point-Free key's prepared value or default in one context.
-    /// The root keeps what its witness gives, so Point-Free's default is evaluated once for each root.
+    /// A key of rule.codes' `Dependency` for a Point-Free key. With `Scoped` it holds the value a scope set. With a
+    /// context it holds the prepared value or the default in that context: the root keeps what its witness gives,
+    /// so Point-Free's default is evaluated once for each root.
     enum Slot<Key: TestDependencyKey, Context>: __Dependency.Key {
         static var liveValue: Key.Value {
             ((Key.self as? any DependencyKey.Type)?.liveValue as? Key.Value) ?? Key.testValue
@@ -533,14 +535,28 @@ public final class CachedValues: @unchecked Sendable {
         static var testValue: Key.Value { Key.testValue }
     }
 
+    /// The root this cache bound for a read or a scope. A root in use that is neither this one nor the root of the
+    /// process was bound by rule.codes' code.
+    @TaskLocal static var own: __DependencyContext.Root?
+
+    /// The root that rule.codes' code bound, if any: Point-Free-style code inside it reads and prepares there.
+    static var bound: __DependencyContext.Root? {
+        let root = __DependencyContext.root
+        return root === __DependencyContext.Root.process || root === own ? nil : root
+    }
+
     public let lock = NSRecursiveLock()
+    /// Which preparation set a dependency. A root says whether a dependency was read.
     public var cached = [CacheKey: CachedValue]()
     private var roots = [TestContext.Testing.Test.ID?: __DependencyContext.Root]()
+    /// The roots of rule.codes' code that hold a value this cache prepared, kept alive for `cached`.
+    private var prepared = [ObjectIdentifier: __DependencyContext.Root]()
 
     public func resetCache() {
         lock.lock()
         defer { lock.unlock() }
         cached = [:]
+        prepared = [:]
         let roots = self.roots
         self.roots = [:]
         for root in roots.values {
@@ -549,6 +565,9 @@ public final class CachedValues: @unchecked Sendable {
     }
 
     fileprivate func root(for cacheKey: CacheKey) -> __DependencyContext.Root {
+        if let bound = CachedValues.bound {
+            return bound
+        }
         if let root = roots[cacheKey.testIdentifier] {
             return root
         }
@@ -557,8 +576,26 @@ public final class CachedValues: @unchecked Sendable {
         return root
     }
 
+    /// Runs the operation with the root in use for rule.codes' `Dependency`.
+    fileprivate func rooted<R>(_ cacheKey: CacheKey, _ operation: () throws -> R) rethrows -> R {
+        let root = root(for: cacheKey)
+        guard cacheKey.root == nil else { return try operation() }
+        return try __DependencyContext.$root.withValue(root) {
+            try CachedValues.$own.withValue(root, operation: operation)
+        }
+    }
+
+    func keeps<Key: TestDependencyKey>(_ key: Key.Type, cacheKey: CacheKey) -> Bool {
+        let root = root(for: cacheKey)
+        return switch cacheKey.context {
+        case .live: root.keeps(Slot<Key, Live>.self, mode: .live)
+        case .preview: root.keeps(Slot<Key, Preview>.self, mode: .preview)
+        case .test: root.keeps(Slot<Key, Test>.self, mode: .test)
+        }
+    }
+
     func prepare<Key: TestDependencyKey>(_ value: Key.Value, for key: Key.Type, cacheKey: CacheKey) {
-        __DependencyContext.$root.withValue(root(for: cacheKey)) {
+        rooted(cacheKey) {
             Dependency::prepareDependencies {
                 switch cacheKey.context {
                 case .live: $0[Slot<Key, Live>.self] = value
@@ -567,13 +604,19 @@ public final class CachedValues: @unchecked Sendable {
                 }
             }
         }
+        record(cacheKey)
+    }
+
+    private func record(_ cacheKey: CacheKey) {
         cached[cacheKey] = CachedValue(preparationID: DependencyValues.preparationID)
+        if let bound = CachedValues.bound {
+            prepared[ObjectIdentifier(bound)] = bound
+        }
     }
 
     func value<Key: TestDependencyKey>(
         for key: Key.Type,
         context: DependencyContext,
-        recording: Bool = true,
         fileID: StaticString = #fileID,
         filePath: StaticString = #filePath,
         function: StaticString = #function,
@@ -588,7 +631,7 @@ public final class CachedValues: @unchecked Sendable {
             #if DEBUG
                 if context == .live,
                     !DependencyValues.isSetting,
-                    !(cached[cacheKey] != nil && cached[cacheKey]?.preparationID != nil),
+                    cached[cacheKey]?.preparationID == nil,
                     !(key is any DependencyKey.Type)
                 {
                     reportIssue(
@@ -653,15 +696,19 @@ public final class CachedValues: @unchecked Sendable {
             // dependency reads the reader's override of it.
             var values = __Dependency.Scope.current
             values.mode = context.mode
-            let value = __DependencyContext.$root.withValue(root(for: cacheKey)) {
+            // A default that is first read during a preparation belongs to it, so the same preparation may still
+            // set the dependency.
+            let isFirstRead =
+                DependencyValues.isPreparing && cached[cacheKey] == nil && !keeps(Key.self, cacheKey: cacheKey)
+            let value = rooted(cacheKey) {
                 switch context {
                 case .live: values[Slot<Key, Live>.self]
                 case .preview: values[Slot<Key, Preview>.self]
                 case .test: values[Slot<Key, Test>.self]
                 }
             }
-            if recording, cached[cacheKey] == nil {
-                cached[cacheKey] = CachedValue(preparationID: DependencyValues.preparationID)
+            if isFirstRead {
+                record(cacheKey)
             }
             return value
         }
@@ -669,11 +716,19 @@ public final class CachedValues: @unchecked Sendable {
 }
 
 extension DependencyContext {
-    fileprivate var mode: __Dependency.Scope.Mode {
+    var mode: __Dependency.Scope.Mode {
         switch self {
         case .live: .live
         case .preview: .preview
         case .test: .test
+        }
+    }
+
+    init(_ mode: __Dependency.Scope.Mode) {
+        switch mode {
+        case .live: self = .live
+        case .preview: self = .preview
+        case .test: self = .test
         }
     }
 }
@@ -705,7 +760,11 @@ struct TypeIdentifier: Hashable {
 struct _Current: Sendable {
     func get() -> DependencyValues {
         _ = testObserver
-        return DependencyValues(storage: __Dependency.Scope.current)
+        // The mode of the values is the mode a scope chose, and `nil` where none did: the context is then the
+        // prepared or the detected one.
+        var storage = __Dependency.Scope.current
+        storage.mode = __Dependency.Scope.chosen
+        return DependencyValues(storage: storage)
     }
 
     @discardableResult
@@ -716,8 +775,13 @@ struct _Current: Sendable {
         line: UInt = #line
     ) rethrows -> R {
         let (root, mode) = valueDuringOperation.binding
+        guard let root else {
+            return try __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+        }
         return try __DependencyContext.$root.withValue(root) {
-            try __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+            try CachedValues.$own.withValue(root) {
+                try __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+            }
         }
     }
 
@@ -730,26 +794,34 @@ struct _Current: Sendable {
         line: UInt = #line
     ) async rethrows -> R {
         let (root, mode) = valueDuringOperation.binding
+        guard let root else {
+            return try await __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+        }
         return try await __DependencyContext.$root.withValue(root) {
-            try await __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+            try await CachedValues.$own.withValue(root) {
+                try await __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+            }
         }
     }
 }
 
 extension DependencyValues {
-    /// The root and the mode that rule.codes' code reads inside a scope of these values.
-    fileprivate var binding: (root: __DependencyContext.Root, mode: __Dependency.Scope.Mode) {
+    /// What a scope of these values binds for rule.codes' code: the cache's root, unless rule.codes' code bound one,
+    /// and the context that was set. Where no context was set the mode stays the root's, which is the detected one.
+    fileprivate var binding: (root: __DependencyContext.Root?, mode: __Dependency.Scope.Mode?) {
         let cachedValues = cachedValues
         cachedValues.lock.lock()
         defer { cachedValues.lock.unlock() }
-        // Point-Free's `withDependencies` does not read the context, so this read is not recorded: the context can
-        // still be prepared afterwards.
-        let context =
-            storage[CachedValues.Override<DependencyContextKey>.self]
-            ?? cachedValues.value(for: DependencyContextKey.self, context: defaultContext, recording: false)
-        return (
-            cachedValues.root(for: CachedValues.CacheKey(id: TypeIdentifier(DependencyContextKey.self), context: context)),
-            context.mode
-        )
+        let cacheKey = CachedValues.CacheKey(id: TypeIdentifier(DependencyContextKey.self), context: defaultContext)
+        let root = cacheKey.root == nil ? cachedValues.root(for: cacheKey) : nil
+        if let mode = storage.mode {
+            return (root, mode)
+        }
+        // Values without a context inside a scope that chose one, such as `$0 = DependencyValues()`: the context is
+        // the default again, so the scope must choose it.
+        guard __Dependency.Scope.chosen != nil else { return (root, nil) }
+        let isRead = cachedValues.cached[cacheKey] != nil || cachedValues.keeps(DependencyContextKey.self, cacheKey: cacheKey)
+        let context = isRead ? cachedValues.value(for: DependencyContextKey.self, context: defaultContext) : defaultContext
+        return (root, context.mode)
     }
 }
