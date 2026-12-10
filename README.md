@@ -25,13 +25,14 @@ Code that is written against Point-Free's library builds against this one by cha
 .product(name: "Dependencies", package: "pointfreeco-swift-dependencies")
 ```
 
-Name the branch `main`: there are no version tags until rule.codes' packages have theirs. It builds with Swift 6.4 for macOS, iOS, tvOS, watchOS and visionOS 27. The traits are Point-Free's: `Clocks`, `CombineSchedulers`, `Foundation` and `FoundationNetworking`, all on by default.
+Name the branch `main`: there are no version tags until rule.codes' packages have theirs. It needs Swift 6.4 and macOS, iOS, tvOS, watchOS or visionOS 27; it was built and tested on macOS only. The traits are Point-Free's: `Clocks`, `CombineSchedulers`, `Foundation` and `FoundationNetworking`, all on by default.
 
 No rule.codes package depends on this one.
 
 ## What differs from Point-Free's package
 
-- `DependencyValues.$_current` does not exist. Point-Free's `_current` is a `@TaskLocal`, so its `$_current` is a `TaskLocal` that binds a scope of its own. Here the scope is `Dependency.Scope`, and `_current` is a computed property. Use `withDependencies { $0 = values } operation: { }` where Point-Free's code calls `DependencyValues.$_current.withValue(values) { }`.
+- `DependencyValues.$_current` does not exist. Point-Free's `_current` is a `@TaskLocal`, so its `$_current` is a `TaskLocal` that binds a scope of its own. Here the scope is `Dependency.Scope`, and `_current` is a computed property. Use `withDependencies { $0 = values } operation: { }` where Point-Free's code calls `DependencyValues.$_current.withValue(values) { }`. Swift does not take a property wrapper on a static property here, and only a macro can declare a name that starts with `$`.
+- A file that imports both `Dependencies` and rule.codes' `Dependency` finds the name `Dependency` ambiguous. `Dependencies` does not re-export `Dependency`.
 - The context of Point-Free-style code does not follow a mode that rule.codes code sets with `Dependency.Scope.with(mode:)`: `Dependency.Scope` does not say whether its mode was set or is the default. The other direction holds: a context set with `withDependencies` is the mode rule.codes code reads inside it.
 - `@_spi(Internals)`: `cachedValues.cached` holds which dependencies were read or prepared, not their values; the values are in the roots. Emptying `cached` by hand does not empty the roots; `resetCache()` does.
 - The minimum platforms are those of rule.codes (27); Point-Free's are macOS 12, iOS 15, tvOS 15 and watchOS 9. Linux, Windows, Android and WebAssembly are not checked.

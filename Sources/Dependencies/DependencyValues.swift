@@ -4,41 +4,40 @@ public import Foundation
 public import IssueReporting
 
 #if os(Windows)
-  import WinSDK
+    import WinSDK
 #elseif canImport(Android)
-  import Android
+    import Android
 #elseif canImport(Glibc)
-  import Glibc
+    import Glibc
 #elseif canImport(Musl)
-  import Musl
+    import Musl
 #endif
 // WASI does not support dynamic linking
 #if os(WASI)
-  import XCTest
+    import XCTest
 #endif
 
 #if _runtime(_ObjC)
-  extension DispatchQueue {
-    fileprivate static func mainASAP(execute block: @escaping @Sendable () -> Void) {
-      if Thread.isMainThread {
-        return block()
-      } else {
-        return Self.main.async(execute: block)
-      }
+    extension DispatchQueue {
+        fileprivate static func mainASAP(execute block: @escaping @Sendable () -> Void) {
+            guard Thread.isMainThread else {
+                return Self.main.async(execute: block)
+            }
+            return block()
+        }
     }
-  }
 
-  final class TestObserver: NSObject {}
+    final class TestObserver: NSObject {}
 #elseif os(WASI)
-  final class TestObserver: NSObject, XCTestObservation {
-    private let resetCache: @convention(c) () -> Void
-    internal init(_ resetCache: @convention(c) () -> Void) {
-      self.resetCache = resetCache
+    final class TestObserver: NSObject, XCTestObservation {
+        private let resetCache: @convention(c) () -> Void
+        internal init(_ resetCache: @convention(c) () -> Void) {
+            self.resetCache = resetCache
+        }
+        public func testCaseWillStart(_ testCase: XCTestCase) {
+            self.resetCache()
+        }
     }
-    public func testCaseWillStart(_ testCase: XCTestCase) {
-      self.resetCache()
-    }
-  }
 #endif
 
 /// A collection of dependencies that is globally available.
@@ -121,628 +120,636 @@ public import IssueReporting
 ///
 /// Read the article <doc:RegisteringDependencies> for more information.
 public struct DependencyValues: Sendable {
-  /// The values in scope: those of `Dependency.Scope` in rule.codes.
-  public static var _current: DependencyValues {
-    _Current().get()
-  }
-  #if DEBUG
-    @TaskLocal static var currentDependency = CurrentDependency()
-    @TaskLocal static var isSetting = false
-  #endif
-  @TaskLocal static var preparationID: Foundation.UUID?
-  static var isPreparing: Bool {
-    preparationID != nil
-  }
+    /// The values in scope: those of `Dependency.Scope` in rule.codes.
+    public static var _current: DependencyValues {
+        _Current().get()
+    }
+    #if DEBUG
+        @TaskLocal static var currentDependency = CurrentDependency()
+        @TaskLocal static var isSetting = false
+    #endif
+    @TaskLocal static var preparationID: Foundation.UUID?
+    static var isPreparing: Bool {
+        preparationID != nil
+    }
 
-  /// The overrides, as values of rule.codes' `Dependency`. The object that holds the roots travels with them.
-  var storage: __Dependency.Values
+    /// The overrides, as values of rule.codes' `Dependency`. The object that holds the roots travels with them.
+    var storage: __Dependency.Values
 
-  @_spi(Internals)
-  public var cachedValues: CachedValues {
-    get { storage[CachedValues.Key.self] }
-    set { storage[CachedValues.Key.self] = newValue }
-  }
+    @_spi(Internals)
+    public var cachedValues: CachedValues {
+        get { storage[CachedValues.Key.self] }
+        set { storage[CachedValues.Key.self] = newValue }
+    }
 
-  init(storage: __Dependency.Values) {
-    self.storage = storage
-  }
+    init(storage: __Dependency.Values) {
+        self.storage = storage
+    }
 
-  /// Creates a dependency values instance.
-  ///
-  /// You don't typically create an instance of ``DependencyValues`` directly. Doing so would
-  /// provide access only to default values. Instead, you rely on the dependency values' instance
-  /// that the library manages for you when you use the ``Dependency`` property wrapper.
-  public init() {
-    self.storage = __Dependency.Values()
-    self.cachedValues = CachedValues()
-    _ = testObserver
-  }
+    /// Creates a dependency values instance.
+    ///
+    /// You don't typically create an instance of ``DependencyValues`` directly. Doing so would
+    /// provide access only to default values. Instead, you rely on the dependency values' instance
+    /// that the library manages for you when you use the ``Dependency`` property wrapper.
+    public init() {
+        self.storage = __Dependency.Values()
+        self.cachedValues = CachedValues()
+        _ = testObserver
+    }
 
-  package init(context: DependencyContext) {
-    self.init()
-    self.context = context
-  }
+    package init(context: DependencyContext) {
+        self.init()
+        self.context = context
+    }
 
-  @_disfavoredOverload
-  public subscript<Key: TestDependencyKey>(type: Key.Type) -> Key.Value {
-    get { self[type] }
-    set { self[type] = newValue }
-  }
+    @_disfavoredOverload
+    public subscript<Key: TestDependencyKey>(type: Key.Type) -> Key.Value {
+        get { self[type] }
+        set { self[type] = newValue }
+    }
 
-  /// Accesses the dependency value associated with a custom key.
-  ///
-  /// This subscript is typically only used when adding a computed property to ``DependencyValues``
-  /// for registering custom dependencies:
-  ///
-  /// ```swift
-  /// private struct MyDependencyKey: DependencyKey {
-  ///   static let testValue = "Default value"
-  /// }
-  ///
-  /// extension DependencyValues {
-  ///   var myCustomValue: String {
-  ///     get { self[MyDependencyKey.self] }
-  ///     set { self[MyDependencyKey.self] = newValue }
-  ///   }
-  /// }
-  /// ```
-  ///
-  /// You use custom dependency values the same way you use system-provided values, setting a value
-  /// with ``withDependencies(_:operation:)-4uz6m``, and reading values with the ``Dependency``
-  /// property wrapper.
-  public subscript<Key: TestDependencyKey>(
-    key: Key.Type,
-    fileID fileID: StaticString = #fileID,
-    filePath filePath: StaticString = #filePath,
-    line line: UInt = #line,
-    column column: UInt = #column,
-    function function: StaticString = #function
-  ) -> Key.Value {
-    get {
-      guard let dependency = self.storage[CachedValues.Override<Key>.self]
-      else {
-        let context =
-          self.storage[CachedValues.Override<DependencyContextKey>.self]
-          ?? self.cachedValues.value(
-            for: DependencyContextKey.self,
-            context: defaultContext,
-            fileID: fileID,
-            filePath: filePath,
-            function: function,
-            line: line,
-            column: column
-          )
+    /// Accesses the dependency value associated with a custom key.
+    ///
+    /// This subscript is typically only used when adding a computed property to ``DependencyValues``
+    /// for registering custom dependencies:
+    ///
+    /// ```swift
+    /// private struct MyDependencyKey: DependencyKey {
+    ///   static let testValue = "Default value"
+    /// }
+    ///
+    /// extension DependencyValues {
+    ///   var myCustomValue: String {
+    ///     get { self[MyDependencyKey.self] }
+    ///     set { self[MyDependencyKey.self] = newValue }
+    ///   }
+    /// }
+    /// ```
+    ///
+    /// You use custom dependency values the same way you use system-provided values, setting a value
+    /// with ``withDependencies(_:operation:)-4uz6m``, and reading values with the ``Dependency``
+    /// property wrapper.
+    public subscript<Key: TestDependencyKey>(
+        key: Key.Type,
+        fileID fileID: StaticString = #fileID,
+        filePath filePath: StaticString = #filePath,
+        line line: UInt = #line,
+        column column: UInt = #column,
+        function function: StaticString = #function
+    ) -> Key.Value {
+        get {
+            guard let dependency = self.storage[CachedValues.Override<Key>.self]
+            else {
+                let context =
+                    self.storage[CachedValues.Override<DependencyContextKey>.self]
+                    ?? self.cachedValues.value(
+                        for: DependencyContextKey.self,
+                        context: defaultContext,
+                        fileID: fileID,
+                        filePath: filePath,
+                        function: function,
+                        line: line,
+                        column: column
+                    )
 
-        switch context {
-        case .live, .preview:
-          return self.cachedValues.value(
-            for: Key.self,
-            context: context,
-            fileID: fileID,
-            filePath: filePath,
-            function: function,
-            line: line,
-            column: column
-          )
-        case .test:
-          #if DEBUG
-            var currentDependency = Self.currentDependency
-            currentDependency.name = function
-            return Self.$currentDependency.withValue(currentDependency) {
-              self.cachedValues.value(
-                for: Key.self,
-                context: context,
-                fileID: fileID,
-                filePath: filePath,
-                function: function,
-                line: line,
-                column: column
-              )
+                switch context {
+                case .live, .preview:
+                    return self.cachedValues.value(
+                        for: Key.self,
+                        context: context,
+                        fileID: fileID,
+                        filePath: filePath,
+                        function: function,
+                        line: line,
+                        column: column
+                    )
+                case .test:
+                    #if DEBUG
+                        var currentDependency = Self.currentDependency
+                        currentDependency.name = function
+                        return Self.$currentDependency.withValue(currentDependency) {
+                            self.cachedValues.value(
+                                for: Key.self,
+                                context: context,
+                                fileID: fileID,
+                                filePath: filePath,
+                                function: function,
+                                line: line,
+                                column: column
+                            )
+                        }
+                    #else
+                        return self.cachedValues.value(
+                            for: Key.self,
+                            context: context,
+                            fileID: fileID,
+                            filePath: filePath,
+                            function: function,
+                            line: line,
+                            column: column
+                        )
+                    #endif
+                }
             }
-          #else
-            return self.cachedValues.value(
-              for: Key.self,
-              context: context,
-              fileID: fileID,
-              filePath: filePath,
-              function: function,
-              line: line,
-              column: column
-            )
-          #endif
+            return dependency
         }
-      }
-      return dependency
-    }
-    set {
-      guard DependencyValues.isPreparing else {
-        self.storage[CachedValues.Override<Key>.self] = newValue
-        return
-      }
-      cachedValues.lock.lock()
-      defer { cachedValues.lock.unlock() }
-      let cacheKey = CachedValues.CacheKey(id: TypeIdentifier(key), context: context)
-      let existingValue = cachedValues.cached[cacheKey]
-      guard
-        existingValue == nil
-          || existingValue?.preparationID == DependencyValues.preparationID
-          || (context == .preview && existingValue?.preparationID == nil)
-      else {
-        if context != .preview {
-          #if DEBUG
-            reportIssue(
-              {
-                var dependencyDescription = ""
-                if let fileID = DependencyValues.currentDependency.fileID,
-                  let line = DependencyValues.currentDependency.line
-                {
-                  dependencyDescription.append(
-                    """
-                      Location:
-                        \(fileID):\(line)
+        set {
+            guard DependencyValues.isPreparing else {
+                self.storage[CachedValues.Override<Key>.self] = newValue
+                return
+            }
+            cachedValues.lock.lock()
+            defer { cachedValues.lock.unlock() }
+            let cacheKey = CachedValues.CacheKey(id: TypeIdentifier(key), context: context)
+            let existingValue = cachedValues.cached[cacheKey]
+            guard
+                existingValue == nil
+                    || existingValue?.preparationID == DependencyValues.preparationID
+                    || (context == .preview && existingValue?.preparationID == nil)
+            else {
+                if context != .preview {
+                    #if DEBUG
+                        reportIssue(
+                            {
+                                var dependencyDescription = ""
+                                if let fileID = DependencyValues.currentDependency.fileID,
+                                    let line = DependencyValues.currentDependency.line
+                                {
+                                    dependencyDescription.append(
+                                        """
+                                          Location:
+                                            \(fileID):\(line)
 
-                    """
-                  )
+                                        """
+                                    )
+                                }
+                                dependencyDescription.append(
+                                    Key.self == Key.Value.self
+                                        ? """
+                                          Dependency:
+                                            \(typeName(Key.Value.self))
+                                        """
+                                        : """
+                                          Key:
+                                            \(typeName(Key.self))
+                                          Value:
+                                            \(typeName(Key.Value.self))
+                                        """
+                                )
+                                var argument: String {
+                                    "\(function)" == "subscript(key:)"
+                                        ? "\(typeName(Key.self)).self"
+                                        : "\\.\(function)"
+                                }
+                                return """
+                                    @Dependency(\(argument)) has already been accessed or prepared.
+
+                                    \(dependencyDescription)
+
+                                    A global dependency can only be prepared a single time and cannot be \
+                                    accessed beforehand. Prepare dependencies as early as possible in the \
+                                    lifecycle of your application.
+
+                                    To temporarily override a dependency in your application, use \
+                                    'withDependencies' to do so in a well-defined scope.
+                                    """
+                            }(),
+                            fileID: DependencyValues.currentDependency.fileID ?? fileID,
+                            filePath: DependencyValues.currentDependency.filePath ?? filePath,
+                            line: DependencyValues.currentDependency.line ?? line,
+                            column: DependencyValues.currentDependency.column ?? column
+                        )
+                    #endif
                 }
-                dependencyDescription.append(
-                  Key.self == Key.Value.self
-                    ? """
-                      Dependency:
-                        \(typeName(Key.Value.self))
-                    """
-                    : """
-                      Key:
-                        \(typeName(Key.self))
-                      Value:
-                        \(typeName(Key.Value.self))
-                    """
-                )
-                var argument: String {
-                  "\(function)" == "subscript(key:)"
-                    ? "\(typeName(Key.self)).self"
-                    : "\\.\(function)"
-                }
-                return """
-                  @Dependency(\(argument)) has already been accessed or prepared.
-
-                  \(dependencyDescription)
-
-                  A global dependency can only be prepared a single time and cannot be \
-                  accessed beforehand. Prepare dependencies as early as possible in the \
-                  lifecycle of your application.
-
-                  To temporarily override a dependency in your application, use \
-                  'withDependencies' to do so in a well-defined scope.
-                  """
-              }(),
-              fileID: DependencyValues.currentDependency.fileID ?? fileID,
-              filePath: DependencyValues.currentDependency.filePath ?? filePath,
-              line: DependencyValues.currentDependency.line ?? line,
-              column: DependencyValues.currentDependency.column ?? column
-            )
-          #endif
+                return
+            }
+            cachedValues.prepare(newValue, for: Key.self, cacheKey: cacheKey)
         }
-        return
-      }
-      cachedValues.prepare(newValue, for: Key.self, cacheKey: cacheKey)
     }
-  }
 
-  /// A collection of "live" dependencies.
-  ///
-  /// A useful starting point for working with live dependencies.
-  ///
-  /// For example, if you want to write a test that exercises your application's live dependencies
-  /// (rather than its test dependencies, which is the default), you can override the test's
-  /// dependencies with a live value:
-  ///
-  /// ```swift
-  /// func testLiveDependencies() {
-  ///   withDependencies { $0 = .live } operation: {
-  ///     // Make assertions using live dependencies...
-  ///   }
-  /// }
-  /// ```
-  public static var live: Self {
-    var values = Self()
-    values.context = .live
-    return values
-  }
+    /// A collection of "live" dependencies.
+    ///
+    /// A useful starting point for working with live dependencies.
+    ///
+    /// For example, if you want to write a test that exercises your application's live dependencies
+    /// (rather than its test dependencies, which is the default), you can override the test's
+    /// dependencies with a live value:
+    ///
+    /// ```swift
+    /// func testLiveDependencies() {
+    ///   withDependencies { $0 = .live } operation: {
+    ///     // Make assertions using live dependencies...
+    ///   }
+    /// }
+    /// ```
+    public static var live: Self {
+        var values = Self()
+        values.context = .live
+        return values
+    }
 
-  /// A collection of "preview" dependencies.
-  public static var preview: Self {
-    var values = Self()
-    values.context = .preview
-    return values
-  }
+    /// A collection of "preview" dependencies.
+    public static var preview: Self {
+        var values = Self()
+        values.context = .preview
+        return values
+    }
 
-  /// A collection of "test" dependencies.
-  public static var test: Self {
-    var values = Self()
-    values.context = .test
-    return values
-  }
+    /// A collection of "test" dependencies.
+    public static var test: Self {
+        var values = Self()
+        values.context = .test
+        return values
+    }
 
-  func merging(_ other: Self) -> Self {
-    var values = self
-    let cachedValues = cachedValues
-    values.storage = storage.merging(other.storage)
-    values.cachedValues = cachedValues
-    return values
-  }
+    func merging(_ other: Self) -> Self {
+        var values = self
+        let cachedValues = cachedValues
+        values.storage = storage.merging(other.storage)
+        values.cachedValues = cachedValues
+        return values
+    }
 
-  @_spi(Beta)
-  @available(
-    *,
-    deprecated,
-    message: "'resetCache' is no longer necessary for most (unparameterized) '@Test' cases"
-  )
-  public func resetCache() {
-    cachedValues.resetCache()
-  }
+    @_spi(Beta)
+    @available(
+        *,
+        deprecated,
+        message: "'resetCache' is no longer necessary for most (unparameterized) '@Test' cases"
+    )
+    public func resetCache() {
+        cachedValues.resetCache()
+    }
 }
 
 /// Registers, once, the observer that resets the cache when an XCTest case starts.
 private let testObserver: Void = {
     #if _runtime(_ObjC)
-      DispatchQueue.mainASAP {
-        guard
-          let XCTestObservation = unsafe objc_getProtocol("XCTestObservation"),
-          let XCTestObservationCenter = NSClassFromString("XCTestObservationCenter"),
-          let XCTestObservationCenter = XCTestObservationCenter as Any as? any NSObjectProtocol,
-          let XCTestObservationCenterShared =
-            unsafe XCTestObservationCenter
-            .perform(Selector(("sharedTestObservationCenter")))?
-            .takeUnretainedValue()
-        else { return }
-        let testCaseWillStartBlock: @convention(block) (AnyObject) -> Void = { _ in
-          DependencyValues._current.cachedValues.resetCache()
+        DispatchQueue.mainASAP {
+            guard
+                let XCTestObservation = unsafe objc_getProtocol("XCTestObservation"),
+                let XCTestObservationCenter = NSClassFromString("XCTestObservationCenter"),
+                let XCTestObservationCenter = XCTestObservationCenter as Any as? any NSObjectProtocol,
+                let XCTestObservationCenterShared =
+                    unsafe XCTestObservationCenter
+                    .perform(Selector(("sharedTestObservationCenter")))?
+                    .takeUnretainedValue()
+            else { return }
+            let testCaseWillStartBlock: @convention(block) (AnyObject) -> Void = { _ in
+                DependencyValues._current.cachedValues.resetCache()
+            }
+            let testCaseWillStartImp = unsafe imp_implementationWithBlock(testCaseWillStartBlock)
+            unsafe class_addMethod(
+                TestObserver.self,
+                Selector(("testCaseWillStart:")),
+                testCaseWillStartImp,
+                nil
+            )
+            class_addProtocol(TestObserver.self, XCTestObservation)
+            _ =
+                unsafe XCTestObservationCenterShared
+                .perform(Selector(("addTestObserver:")), with: TestObserver())
         }
-        let testCaseWillStartImp = unsafe imp_implementationWithBlock(testCaseWillStartBlock)
-        unsafe class_addMethod(
-          TestObserver.self,
-          Selector(("testCaseWillStart:")),
-          testCaseWillStartImp,
-          nil
-        )
-        class_addProtocol(TestObserver.self, XCTestObservation)
-        _ =
-          unsafe XCTestObservationCenterShared
-          .perform(Selector(("addTestObserver:")), with: TestObserver())
-      }
     #elseif os(WASI)
-      if isTesting {
-        XCTestObservationCenter.shared.addTestObserver(
-          TestObserver {
-            DependencyValues._current.cachedValues.resetCache()
-          }
-        )
-      }
+        if isTesting {
+            XCTestObservationCenter.shared.addTestObserver(
+                TestObserver {
+                    DependencyValues._current.cachedValues.resetCache()
+                }
+            )
+        }
     #else
-      typealias RegisterTestObserver = @convention(thin) (@convention(c) () -> Void) -> Void
-      var pRegisterTestObserver: RegisterTestObserver? = nil
+        typealias RegisterTestObserver = @convention(thin) (@convention(c) () -> Void) -> Void
+        var pRegisterTestObserver: RegisterTestObserver? = nil
 
-      #if os(Windows)
-        let hModule = LoadLibraryA("DependenciesTestObserver.dll")
-        if let hModule,
-          let pAddress = GetProcAddress(hModule, "$s24DependenciesTestObserver08registerbC0yyyyXCF")
-        {
-          pRegisterTestObserver = unsafeBitCast(pAddress, to: RegisterTestObserver.self)
-        }
-      #else
-        let hModule: UnsafeMutableRawPointer? = dlopen("libDependenciesTestObserver.so", RTLD_NOW)
-        if let hModule,
-          let pAddress = dlsym(hModule, "$s24DependenciesTestObserver08registerbC0yyyyXCF")
-        {
-          pRegisterTestObserver = unsafeBitCast(pAddress, to: RegisterTestObserver.self)
-        }
-      #endif
-      pRegisterTestObserver?({
-        DependencyValues._current.cachedValues.resetCache()
-      })
+        #if os(Windows)
+            let hModule = LoadLibraryA("DependenciesTestObserver.dll")
+            if let hModule,
+                let pAddress = GetProcAddress(hModule, "$s24DependenciesTestObserver08registerbC0yyyyXCF")
+            {
+                pRegisterTestObserver = unsafeBitCast(pAddress, to: RegisterTestObserver.self)
+            }
+        #else
+            let hModule: UnsafeMutableRawPointer? = dlopen("libDependenciesTestObserver.so", RTLD_NOW)
+            if let hModule,
+                let pAddress = dlsym(hModule, "$s24DependenciesTestObserver08registerbC0yyyyXCF")
+            {
+                pRegisterTestObserver = unsafeBitCast(pAddress, to: RegisterTestObserver.self)
+            }
+        #endif
+        pRegisterTestObserver?({
+            DependencyValues._current.cachedValues.resetCache()
+        })
     #endif
 }()
 
 #if DEBUG
-  struct CurrentDependency {
-    var name: StaticString?
-    var fileID: StaticString?
-    var filePath: StaticString?
-    var line: UInt?
-    var column: UInt?
-  }
+    struct CurrentDependency {
+        var name: StaticString?
+        var fileID: StaticString?
+        var filePath: StaticString?
+        var line: UInt?
+        var column: UInt?
+    }
 #endif
 
 private let defaultContext: DependencyContext = {
-  let environment = ProcessInfo.processInfo.environment
-  var inferredContext: DependencyContext {
-    switch __DependencyContext.detect() {
-    case .live: .live
-    case .preview: .preview
-    case .test: .test
+    let environment = ProcessInfo.processInfo.environment
+    var inferredContext: DependencyContext {
+        switch __DependencyContext.detect() {
+        case .live: .live
+        case .preview: .preview
+        case .test: .test
+        }
     }
-  }
 
-  guard let value = environment["SWIFT_DEPENDENCIES_CONTEXT"]
-  else { return inferredContext }
+    guard let value = environment["SWIFT_DEPENDENCIES_CONTEXT"]
+    else { return inferredContext }
 
-  switch value {
-  case "live":
-    return .live
-  case "preview":
-    return .preview
-  case "test":
-    return .test
-  default:
-    reportIssue(
-      """
-      An environment value for SWIFT_DEPENDENCIES_CONTEXT was provided but did not match "live",
-      "preview", or "test".
+    switch value {
+    case "live":
+        return .live
+    case "preview":
+        return .preview
+    case "test":
+        return .test
+    default:
+        reportIssue(
+            """
+            An environment value for SWIFT_DEPENDENCIES_CONTEXT was provided but did not match "live",
+            "preview", or "test".
 
-          SWIFT_DEPENDENCIES_CONTEXT = \(value.debugDescription)
-      """
-    )
-    return inferredContext
-  }
+                SWIFT_DEPENDENCIES_CONTEXT = \(value.debugDescription)
+            """
+        )
+        return inferredContext
+    }
 }()
 
 @_spi(Internals)
 public final class CachedValues: @unchecked Sendable {
-  public struct CacheKey: Hashable, Sendable {
-    let id: TypeIdentifier
-    let context: DependencyContext
-    let testIdentifier: TestContext.Testing.Test.ID?
+    public struct CacheKey: Hashable, Sendable {
+        let id: TypeIdentifier
+        let context: DependencyContext
+        let testIdentifier: TestContext.Testing.Test.ID?
 
-    init(id: TypeIdentifier, context: DependencyContext) {
-      self.id = id
-      self.context = context
-      switch TestContext.current {
-      case .swiftTesting(.some(let testing)):
-        self.testIdentifier = testing.test.id
-      default:
-        self.testIdentifier = nil
-      }
-    }
-  }
-
-  /// The key of rule.codes' `Dependency` under which a `DependencyValues` holds its cache.
-  enum Key: __Dependency.Key {
-    static let liveValue = CachedValues()
-  }
-
-  public struct CachedValue {
-    let preparationID: Foundation.UUID?
-  }
-
-  /// A key of rule.codes' `Dependency` that holds the override of a Point-Free key, or `nil` when no scope set
-  /// one.
-  enum Override<Key: TestDependencyKey>: __Dependency.Key {
-    static var liveValue: Key.Value? { nil }
-  }
-
-  enum Live {}
-  enum Preview {}
-  enum Test {}
-
-  /// A key of rule.codes' `Dependency` that holds a Point-Free key's prepared value or default in one context.
-  /// The root keeps what its witness gives, so Point-Free's default is evaluated once for each root.
-  enum Slot<Key: TestDependencyKey, Context>: __Dependency.Key {
-    static var liveValue: Key.Value {
-      ((Key.self as? any DependencyKey.Type)?.liveValue as? Key.Value) ?? Key.testValue
-    }
-    static var previewValue: Key.Value { Key.previewValue }
-    static var testValue: Key.Value { Key.testValue }
-  }
-
-  public let lock = NSRecursiveLock()
-  public var cached = [CacheKey: CachedValue]()
-  private var roots = [TestContext.Testing.Test.ID?: __DependencyContext.Root]()
-
-  public func resetCache() {
-    lock.lock()
-    defer { lock.unlock() }
-    cached = [:]
-    let roots = self.roots
-    self.roots = [:]
-    for root in roots.values {
-      root.clear()
-    }
-  }
-
-  fileprivate func root(for cacheKey: CacheKey) -> __DependencyContext.Root {
-    if let root = roots[cacheKey.testIdentifier] {
-      return root
-    }
-    let root = __DependencyContext.Root(mode: defaultContext.mode)
-    roots[cacheKey.testIdentifier] = root
-    return root
-  }
-
-  func prepare<Key: TestDependencyKey>(_ value: Key.Value, for key: Key.Type, cacheKey: CacheKey) {
-    __DependencyContext.$root.withValue(root(for: cacheKey)) {
-      Dependency::prepareDependencies {
-        switch cacheKey.context {
-        case .live: $0[Slot<Key, Live>.self] = value
-        case .preview: $0[Slot<Key, Preview>.self] = value
-        case .test: $0[Slot<Key, Test>.self] = value
+        init(id: TypeIdentifier, context: DependencyContext) {
+            self.id = id
+            self.context = context
+            switch TestContext.current {
+            case .swiftTesting(.some(let testing)):
+                self.testIdentifier = testing.test.id
+            default:
+                self.testIdentifier = nil
+            }
         }
-      }
     }
-    cached[cacheKey] = CachedValue(preparationID: DependencyValues.preparationID)
-  }
 
-  func value<Key: TestDependencyKey>(
-    for key: Key.Type,
-    context: DependencyContext,
-    fileID: StaticString = #fileID,
-    filePath: StaticString = #filePath,
-    function: StaticString = #function,
-    line: UInt = #line,
-    column: UInt = #column
-  ) -> Key.Value {
-    lock.lock()
-    defer { lock.unlock() }
+    /// The key of rule.codes' `Dependency` under which a `DependencyValues` holds its cache.
+    enum Key: __Dependency.Key {
+        static let liveValue = CachedValues()
+    }
 
-    return withIssueContext(fileID: fileID, filePath: filePath, line: line, column: column) {
-      let cacheKey = CacheKey(id: TypeIdentifier(key), context: context)
-      #if DEBUG
-        if context == .live,
-          !DependencyValues.isSetting,
-          !(cached[cacheKey] != nil && cached[cacheKey]?.preparationID != nil),
-          !(key is any DependencyKey.Type)
-        {
-          reportIssue(
-            {
-              var dependencyDescription = ""
-              if let fileID = DependencyValues.currentDependency.fileID,
-                let line = DependencyValues.currentDependency.line
-              {
-                dependencyDescription.append(
-                  """
-                    Location:
-                      \(fileID):\(line)
+    public struct CachedValue {
+        let preparationID: Foundation.UUID?
+    }
 
-                  """
-                )
-              }
-              dependencyDescription.append(
-                Key.self == Key.Value.self
-                  ? """
-                    Dependency:
-                      \(typeName(Key.Value.self))
-                  """
-                  : """
-                    Key:
-                      \(typeName(Key.self))
-                    Value:
-                      \(typeName(Key.Value.self))
-                  """
-              )
+    /// A key of rule.codes' `Dependency` that holds the override of a Point-Free key, or `nil` when no scope set
+    /// one.
+    enum Override<Key: TestDependencyKey>: __Dependency.Key {
+        static var liveValue: Key.Value? { nil }
+    }
 
-              var argument: String {
-                "\(function)" == "subscript(key:)"
-                  ? "\(typeName(Key.self)).self"
-                  : "\\.\(function)"
-              }
-              return """
-                @Dependency(\(argument)) has no live implementation, but was accessed from a live \
-                context.
+    enum Live {}
+    enum Preview {}
+    enum Test {}
 
-                \(dependencyDescription)
-
-                To fix you can do one of two things:
-
-                • Conform '\(typeName(Key.self))' to the 'DependencyKey' protocol by providing \
-                a live implementation of your dependency, and make sure that the conformance is \
-                linked with this current application.
-
-                • Override the implementation of '\(typeName(Key.self))' using \
-                'withDependencies'. This is typically done at the entry point of your \
-                application, but can be done later too.
-                """
-            }(),
-            fileID: DependencyValues.currentDependency.fileID ?? fileID,
-            filePath: DependencyValues.currentDependency.filePath ?? filePath,
-            line: DependencyValues.currentDependency.line ?? line,
-            column: DependencyValues.currentDependency.column ?? column
-          )
+    /// A key of rule.codes' `Dependency` that holds a Point-Free key's prepared value or default in one context.
+    /// The root keeps what its witness gives, so Point-Free's default is evaluated once for each root.
+    enum Slot<Key: TestDependencyKey, Context>: __Dependency.Key {
+        static var liveValue: Key.Value {
+            ((Key.self as? any DependencyKey.Type)?.liveValue as? Key.Value) ?? Key.testValue
         }
-      #endif
+        static var previewValue: Key.Value { Key.previewValue }
+        static var testValue: Key.Value { Key.testValue }
+    }
 
-      // The default is evaluated in the scope of its reader, as Point-Free's is: a default that reads another
-      // dependency reads the reader's override of it.
-      var values = __Dependency.Scope.current
-      values.mode = context.mode
-      let value = __DependencyContext.$root.withValue(root(for: cacheKey)) {
-        switch context {
-        case .live: values[Slot<Key, Live>.self]
-        case .preview: values[Slot<Key, Preview>.self]
-        case .test: values[Slot<Key, Test>.self]
+    public let lock = NSRecursiveLock()
+    public var cached = [CacheKey: CachedValue]()
+    private var roots = [TestContext.Testing.Test.ID?: __DependencyContext.Root]()
+
+    public func resetCache() {
+        lock.lock()
+        defer { lock.unlock() }
+        cached = [:]
+        let roots = self.roots
+        self.roots = [:]
+        for root in roots.values {
+            root.clear()
         }
-      }
-      if cached[cacheKey] == nil {
+    }
+
+    fileprivate func root(for cacheKey: CacheKey) -> __DependencyContext.Root {
+        if let root = roots[cacheKey.testIdentifier] {
+            return root
+        }
+        let root = __DependencyContext.Root(mode: defaultContext.mode)
+        roots[cacheKey.testIdentifier] = root
+        return root
+    }
+
+    func prepare<Key: TestDependencyKey>(_ value: Key.Value, for key: Key.Type, cacheKey: CacheKey) {
+        __DependencyContext.$root.withValue(root(for: cacheKey)) {
+            Dependency::prepareDependencies {
+                switch cacheKey.context {
+                case .live: $0[Slot<Key, Live>.self] = value
+                case .preview: $0[Slot<Key, Preview>.self] = value
+                case .test: $0[Slot<Key, Test>.self] = value
+                }
+            }
+        }
         cached[cacheKey] = CachedValue(preparationID: DependencyValues.preparationID)
-      }
-      return value
     }
-  }
+
+    func value<Key: TestDependencyKey>(
+        for key: Key.Type,
+        context: DependencyContext,
+        recording: Bool = true,
+        fileID: StaticString = #fileID,
+        filePath: StaticString = #filePath,
+        function: StaticString = #function,
+        line: UInt = #line,
+        column: UInt = #column
+    ) -> Key.Value {
+        lock.lock()
+        defer { lock.unlock() }
+
+        return withIssueContext(fileID: fileID, filePath: filePath, line: line, column: column) {
+            let cacheKey = CacheKey(id: TypeIdentifier(key), context: context)
+            #if DEBUG
+                if context == .live,
+                    !DependencyValues.isSetting,
+                    !(cached[cacheKey] != nil && cached[cacheKey]?.preparationID != nil),
+                    !(key is any DependencyKey.Type)
+                {
+                    reportIssue(
+                        {
+                            var dependencyDescription = ""
+                            if let fileID = DependencyValues.currentDependency.fileID,
+                                let line = DependencyValues.currentDependency.line
+                            {
+                                dependencyDescription.append(
+                                    """
+                                      Location:
+                                        \(fileID):\(line)
+
+                                    """
+                                )
+                            }
+                            dependencyDescription.append(
+                                Key.self == Key.Value.self
+                                    ? """
+                                      Dependency:
+                                        \(typeName(Key.Value.self))
+                                    """
+                                    : """
+                                      Key:
+                                        \(typeName(Key.self))
+                                      Value:
+                                        \(typeName(Key.Value.self))
+                                    """
+                            )
+
+                            var argument: String {
+                                "\(function)" == "subscript(key:)"
+                                    ? "\(typeName(Key.self)).self"
+                                    : "\\.\(function)"
+                            }
+                            return """
+                                @Dependency(\(argument)) has no live implementation, but was accessed from a live \
+                                context.
+
+                                \(dependencyDescription)
+
+                                To fix you can do one of two things:
+
+                                • Conform '\(typeName(Key.self))' to the 'DependencyKey' protocol by providing \
+                                a live implementation of your dependency, and make sure that the conformance is \
+                                linked with this current application.
+
+                                • Override the implementation of '\(typeName(Key.self))' using \
+                                'withDependencies'. This is typically done at the entry point of your \
+                                application, but can be done later too.
+                                """
+                        }(),
+                        fileID: DependencyValues.currentDependency.fileID ?? fileID,
+                        filePath: DependencyValues.currentDependency.filePath ?? filePath,
+                        line: DependencyValues.currentDependency.line ?? line,
+                        column: DependencyValues.currentDependency.column ?? column
+                    )
+                }
+            #endif
+
+            // The default is evaluated in the scope of its reader, as Point-Free's is: a default that reads another
+            // dependency reads the reader's override of it.
+            var values = __Dependency.Scope.current
+            values.mode = context.mode
+            let value = __DependencyContext.$root.withValue(root(for: cacheKey)) {
+                switch context {
+                case .live: values[Slot<Key, Live>.self]
+                case .preview: values[Slot<Key, Preview>.self]
+                case .test: values[Slot<Key, Test>.self]
+                }
+            }
+            if recording, cached[cacheKey] == nil {
+                cached[cacheKey] = CachedValue(preparationID: DependencyValues.preparationID)
+            }
+            return value
+        }
+    }
 }
 
 extension DependencyContext {
-  fileprivate var mode: __Dependency.Scope.Mode {
-    switch self {
-    case .live: .live
-    case .preview: .preview
-    case .test: .test
+    fileprivate var mode: __Dependency.Scope.Mode {
+        switch self {
+        case .live: .live
+        case .preview: .preview
+        case .test: .test
+        }
     }
-  }
 }
 
 struct TypeIdentifier: Hashable {
-  let id: ObjectIdentifier
-  #if DEBUG
-    let base: Any.Type
-  #endif
-
-  init<T>(_ type: T.Type) {
-    self.id = ObjectIdentifier(type)
+    let id: ObjectIdentifier
     #if DEBUG
-      self.base = type
+        let base: Any.Type
     #endif
-  }
 
-  static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.id == rhs.id
-  }
+    init<T>(_ type: T.Type) {
+        self.id = ObjectIdentifier(type)
+        #if DEBUG
+            self.base = type
+        #endif
+    }
 
-  func hash(into hasher: inout Hasher) {
-    hasher.combine(id)
-  }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 }
 
 /// The scope of `DependencyValues._current`: `Dependency.Scope` in rule.codes. `withValue` has the shape of
 /// `TaskLocal.withValue`, which Point-Free's code calls on `$_current`.
 struct _Current: Sendable {
-  func get() -> DependencyValues {
-    _ = testObserver
-    return DependencyValues(storage: __Dependency.Scope.current)
-  }
-
-  @discardableResult
-  func withValue<R>(
-    _ valueDuringOperation: DependencyValues,
-    operation: () throws -> R,
-    file: String = #fileID,
-    line: UInt = #line
-  ) rethrows -> R {
-    let (root, mode) = valueDuringOperation.binding
-    return try __DependencyContext.$root.withValue(root) {
-      try __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+    func get() -> DependencyValues {
+        _ = testObserver
+        return DependencyValues(storage: __Dependency.Scope.current)
     }
-  }
 
-  @discardableResult
-  func withValue<R>(
-    _ valueDuringOperation: DependencyValues,
-    operation: () async throws -> R,
-    isolation: isolated (any Actor)? = #isolation,
-    file: String = #fileID,
-    line: UInt = #line
-  ) async rethrows -> R {
-    let (root, mode) = valueDuringOperation.binding
-    return try await __DependencyContext.$root.withValue(root) {
-      try await __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+    @discardableResult
+    func withValue<R>(
+        _ valueDuringOperation: DependencyValues,
+        operation: () throws -> R,
+        file: String = #fileID,
+        line: UInt = #line
+    ) rethrows -> R {
+        let (root, mode) = valueDuringOperation.binding
+        return try __DependencyContext.$root.withValue(root) {
+            try __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+        }
     }
-  }
+
+    @discardableResult
+    func withValue<R>(
+        _ valueDuringOperation: DependencyValues,
+        operation: () async throws -> R,
+        isolation: isolated (any Actor)? = #isolation,
+        file: String = #fileID,
+        line: UInt = #line
+    ) async rethrows -> R {
+        let (root, mode) = valueDuringOperation.binding
+        return try await __DependencyContext.$root.withValue(root) {
+            try await __Dependency.Scope.with(mode: mode, { $0 = valueDuringOperation.storage }, operation: operation)
+        }
+    }
 }
 
 extension DependencyValues {
-  /// The root and the mode that rule.codes' code reads inside a scope of these values.
-  fileprivate var binding: (root: __DependencyContext.Root, mode: __Dependency.Scope.Mode) {
-    let context = context
-    let cachedValues = cachedValues
-    cachedValues.lock.lock()
-    defer { cachedValues.lock.unlock() }
-    return (cachedValues.root(for: CachedValues.CacheKey(id: TypeIdentifier(DependencyContextKey.self), context: context)), context.mode)
-  }
+    /// The root and the mode that rule.codes' code reads inside a scope of these values.
+    fileprivate var binding: (root: __DependencyContext.Root, mode: __Dependency.Scope.Mode) {
+        let cachedValues = cachedValues
+        cachedValues.lock.lock()
+        defer { cachedValues.lock.unlock() }
+        // Point-Free's `withDependencies` does not read the context, so this read is not recorded: the context can
+        // still be prepared afterwards.
+        let context =
+            storage[CachedValues.Override<DependencyContextKey>.self]
+            ?? cachedValues.value(for: DependencyContextKey.self, context: defaultContext, recording: false)
+        return (
+            cachedValues.root(for: CachedValues.CacheKey(id: TypeIdentifier(DependencyContextKey.self), context: context)),
+            context.mode
+        )
+    }
 }
