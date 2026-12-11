@@ -1,4 +1,6 @@
 import IssueReporting
+// swift-linter:disable:next xctest import
+// REASON: Point-Free's DependenciesTestObserver is an XCTestObservation that resets dependencies between XCTest cases; the fork keeps it.
 import XCTest
 
 #if !_runtime(_ObjC)

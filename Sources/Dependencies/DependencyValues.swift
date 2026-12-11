@@ -13,6 +13,8 @@ public import IssueReporting
     import Musl
 #endif
 #if os(WASI)
+    // swift-linter:disable:next xctest import
+    // REASON: Point-Free's code detects an XCTest run on WASI through XCTest itself; the fork keeps that behaviour.
     import XCTest
 #endif
 
