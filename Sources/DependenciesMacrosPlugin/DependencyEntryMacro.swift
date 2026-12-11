@@ -3,7 +3,7 @@ public import SwiftSyntax
 import SwiftSyntaxBuilder
 public import SwiftSyntaxMacros
 
-public enum DependencyEntryMacro {}
+@frozen public enum DependencyEntryMacro {}
 
 extension DependencyEntryMacro: AccessorMacro {
     public static func expansion(
@@ -79,8 +79,10 @@ extension DependencyEntryMacro: PeerMacro {
                 switch argument.label?.text {
                 case "liveValue":
                     liveValueExpr = argument.expression
+
                 case "previewValue":
                     previewValueExpr = argument.expression
+
                 default:
                     break
                 }
@@ -169,16 +171,22 @@ private func keyTypeName(from type: TypeSyntax) -> String? {
     switch type.as(TypeSyntaxEnum.self) {
     case .identifierType(let type):
         return type.name.text.dependencyEntryTrimmedBackticks
+
     case .memberType(let type):
         return type.name.text.dependencyEntryTrimmedBackticks
+
     case .someOrAnyType(let type):
         return keyTypeName(from: type.constraint)
+
     case .optionalType(let type):
         return keyTypeName(from: type.wrappedType)
+
     case .implicitlyUnwrappedOptionalType(let type):
         return keyTypeName(from: type.wrappedType)
+
     case .arrayType(let type):
         return keyTypeName(from: type.element)
+
     case .dictionaryType(let type):
         guard
             let keyType = keyTypeName(from: type.key),
@@ -187,16 +195,21 @@ private func keyTypeName(from type: TypeSyntax) -> String? {
             return nil
         }
         return "\(keyType)\(valueType)"
+
     case .tupleType(let type):
         let elements = type.elements.compactMap { keyTypeName(from: $0.type) }
         return elements.isEmpty ? nil : elements.joined()
+
     case .compositionType(let type):
         let elements = type.elements.compactMap { keyTypeName(from: $0.type) }
         return elements.isEmpty ? nil : elements.joined()
+
     case .attributedType(let type):
         return keyTypeName(from: type.baseType)
+
     case .metatypeType(let type):
         return keyTypeName(from: type.baseType)
+
     default:
         return nil
     }
@@ -273,8 +286,10 @@ private func entryValueArguments(
             switch argument.label?.text {
             case "liveValue":
                 liveValueExpr = argument.expression
+
             case "previewValue":
                 previewValueExpr = argument.expression
+
             default:
                 break
             }
@@ -358,7 +373,7 @@ private func sendableCheck(
     ]
 }
 
-public enum DependencyEntryIsolationCheckMacro {}
+@frozen public enum DependencyEntryIsolationCheckMacro {}
 
 extension DependencyEntryIsolationCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -369,7 +384,7 @@ extension DependencyEntryIsolationCheckMacro: DeclarationMacro {
     }
 }
 
-public enum DependencyEntryMainActorIsolationCheckMacro {}
+@frozen public enum DependencyEntryMainActorIsolationCheckMacro {}
 
 extension DependencyEntryMainActorIsolationCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -388,7 +403,7 @@ extension DependencyEntryMainActorIsolationCheckMacro: DeclarationMacro {
     }
 }
 
-public enum DependencyClientMainActorCheckMacro {}
+@frozen public enum DependencyClientMainActorCheckMacro {}
 
 extension DependencyClientMainActorCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -407,7 +422,7 @@ extension DependencyClientMainActorCheckMacro: DeclarationMacro {
     }
 }
 
-public enum DependencyEntrySendableCheckMacro {}
+@frozen public enum DependencyEntrySendableCheckMacro {}
 
 extension DependencyEntrySendableCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -426,7 +441,7 @@ extension DependencyEntrySendableCheckMacro: DeclarationMacro {
     }
 }
 
-public enum DependencyEntryDefaultValueMacro {}
+@frozen public enum DependencyEntryDefaultValueMacro {}
 
 extension DependencyEntryDefaultValueMacro: AccessorMacro {
     public static func expansion(

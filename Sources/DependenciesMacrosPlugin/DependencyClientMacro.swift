@@ -8,7 +8,7 @@ public import SwiftSyntaxMacros
     import SwiftSyntaxMacroExpansion
 #endif
 
-public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
+@frozen public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
     public static func expansion<D: DeclGroupSyntax, M: DeclSyntaxProtocol, C: MacroExpansionContext>(
         of node: AttributeSyntax,
         attachedTo declaration: D,
@@ -29,7 +29,6 @@ public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
         else {
             return []
         }
-        // NB: Ideally `@DependencyEndpoint` would handle this for us, but there are compiler crashes
         if let initializer = binding.initializer {
             guard try !initializer.diagnose(node, context: context).earlyOut
             else { return [] }
@@ -128,10 +127,12 @@ public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
                 switch accessors {
                 case .getter:
                     continue
+
                 case .accessors(let accessors):
                     if accessors.contains(where: { $0.accessorSpecifier.tokenKind == .keyword(.get) }) {
                         continue
                     }
+
                 @unknown default: return []
                 }
             }
@@ -230,9 +231,7 @@ public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
         }
         guard hasEndpoints else { return [] }
         let access = accesses.min().flatMap { $0.token?.with(\.trailingTrivia, .space) }
-        // TODO: Don't define initializers if any single endpoint is invalid
-        return [(properties, isolationCheck(for: node, in: context)), (properties.filter { !$0.isEndpoint }, "")].map {
-            (properties, check) in
+        return [(properties, isolationCheck(for: node, in: context)), (properties.filter { !$0.isEndpoint }, "")].map { properties, check in
             properties.isEmpty
                 ? """
                 \(access)init() {\(raw: check)}
@@ -287,15 +286,19 @@ private enum Access: Comparable {
             case .keyword(.private):
                 self = .private
                 return
+
             case .keyword(.internal):
                 self = .internal
                 return
+
             case .keyword(.package):
                 self = .package
                 return
+
             case .keyword(.public):
                 self = .public
                 return
+
             default:
                 continue
             }
@@ -307,10 +310,13 @@ private enum Access: Comparable {
         switch self {
         case .private:
             return .keyword(.private)
+
         case .internal:
             return nil
+
         case .package:
             return .keyword(.package)
+
         case .public:
             return .keyword(.public)
         }

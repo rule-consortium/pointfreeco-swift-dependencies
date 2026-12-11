@@ -12,7 +12,6 @@ public import IssueReporting
 #elseif canImport(Musl)
     import Musl
 #endif
-// WASI does not support dynamic linking
 #if os(WASI)
     import XCTest
 #endif
@@ -20,7 +19,7 @@ public import IssueReporting
 #if _runtime(_ObjC)
     extension DispatchQueue {
         fileprivate static func mainASAP(execute block: @escaping @Sendable () -> Void) {
-            guard Thread.isMainThread else {
+            guard pthread_main_np() != 0 else {
                 return Self.main.async(execute: block)
             }
             return block()
@@ -40,87 +39,9 @@ public import IssueReporting
     }
 #endif
 
-/// A collection of dependencies that is globally available.
-///
-/// To access a particular dependency from the collection you use the ``Dependency`` property
-/// wrapper:
-///
-/// ```swift
-/// @Dependency(\.date) var date
-/// // ...
-/// let now = date.now
-/// ```
-///
-/// To change a dependency for a well-defined scope you can use the
-/// ``withDependencies(_:operation:)-4uz6m`` method:
-///
-/// ```swift
-/// @Dependency(\.date) var date
-/// let now = date.now
-///
-/// withDependencies {
-///   $0.date.now = Date(timeIntervalSinceReferenceDate: 1234567890)
-/// } operation: {
-///   @Dependency(\.date.now) var now: Date
-///   now.timeIntervalSinceReferenceDate  // 1234567890
-/// }
-/// ```
-///
-/// The dependencies will be changed for the lifetime of the `operation` scope, which can be
-/// synchronous or asynchronous.
-///
-/// > Note: In general, the dependency remains changed only for the duration of the `operation`
-/// > scope, and in particular if you capture the dependency in an escaping closure its changed
-/// > value will not propagate. There are exceptions though, because the collection of dependencies
-/// > held inside ``DependencyValues`` is a `@TaskLocal`. This means if you escape the `operation`
-/// > closure with a `Task`, the dependency change will propagate:
-/// >
-/// > ```
-/// > withDependencies {
-/// >   $0.date.now = Date(timeIntervalSinceReferenceDate: 1234567890)
-/// > } operation: {
-/// >   @Dependency(\.date.now) var now: Date
-/// >   now.timeIntervalSinceReferenceDate  // 1234567890
-/// >   Task {
-/// >     now.timeIntervalSinceReferenceDate  // 1234567890
-/// >   }
-/// > }
-/// > ```
-/// >
-/// > Read the article <doc:Lifetimes> for more information.
-///
-/// To register a dependency inside ``DependencyValues``, you first create a type to conform to the
-/// ``DependencyKey`` protocol in order to specify the ``DependencyKey/liveValue`` to use for the
-/// dependency when run in simulators and on devices. It can even be private:
-///
-/// ```swift
-/// private enum MyValueKey: DependencyKey {
-///   static let liveValue = 42
-/// }
-/// ```
-///
-/// And then extend ``DependencyValues`` with a computed property that uses the key to read and
-/// write to ``DependencyValues``:
-///
-/// ```swift
-/// extension DependencyValues {
-///   var myValue: Int {
-///     get { self[MyValueKey.self] }
-///     set { self[MyValueKey.self] = newValue }
-///   }
-/// }
-/// ```
-///
-/// With those steps done you can access the dependency using the ``Dependency`` property wrapper:
-///
-/// ```swift
-/// @Dependency(\.myValue) var myValue
-/// myValue  // 42
-/// ```
-///
-/// Read the article <doc:RegisteringDependencies> for more information.
+// swift-linter:disable:next unfrozen public type
+// REASON: its storage is Dependency.Values of rule.codes, which this module imports internally.
 public struct DependencyValues: Sendable {
-    /// The values in scope: those of `Dependency.Scope` in rule.codes.
     public static var _current: DependencyValues {
         _Current().get()
     }
@@ -133,8 +54,6 @@ public struct DependencyValues: Sendable {
         preparationID != nil
     }
 
-    /// The overrides, as values of rule.codes' `Dependency`. The object that holds the roots travels with them.
-    /// Their mode is the context that a scope or a caller set, and `nil` when none did.
     var storage: __Dependency.Values
 
     @_spi(Internals)
@@ -147,11 +66,6 @@ public struct DependencyValues: Sendable {
         self.storage = storage
     }
 
-    /// Creates a dependency values instance.
-    ///
-    /// You don't typically create an instance of ``DependencyValues`` directly. Doing so would
-    /// provide access only to default values. Instead, you rely on the dependency values' instance
-    /// that the library manages for you when you use the ``Dependency`` property wrapper.
     public init() {
         self.storage = __Dependency.Values()
         self.cachedValues = CachedValues()
@@ -169,27 +83,6 @@ public struct DependencyValues: Sendable {
         set { self[type] = newValue }
     }
 
-    /// Accesses the dependency value associated with a custom key.
-    ///
-    /// This subscript is typically only used when adding a computed property to ``DependencyValues``
-    /// for registering custom dependencies:
-    ///
-    /// ```swift
-    /// private struct MyDependencyKey: DependencyKey {
-    ///   static let testValue = "Default value"
-    /// }
-    ///
-    /// extension DependencyValues {
-    ///   var myCustomValue: String {
-    ///     get { self[MyDependencyKey.self] }
-    ///     set { self[MyDependencyKey.self] = newValue }
-    ///   }
-    /// }
-    /// ```
-    ///
-    /// You use custom dependency values the same way you use system-provided values, setting a value
-    /// with ``withDependencies(_:operation:)-4uz6m``, and reading values with the ``Dependency``
-    /// property wrapper.
     public subscript<Key: TestDependencyKey>(
         key: Key.Type,
         fileID fileID: StaticString = #fileID,
@@ -224,12 +117,13 @@ public struct DependencyValues: Sendable {
                         line: line,
                         column: column
                     )
+
                 case .test:
                     #if DEBUG
                         var currentDependency = Self.currentDependency
                         currentDependency.name = function
                         return Self.$currentDependency.withValue(currentDependency) {
-                            self.cachedValues.value(
+                            cachedValues.value(
                                 for: Key.self,
                                 context: context,
                                 fileID: fileID,
@@ -262,8 +156,6 @@ public struct DependencyValues: Sendable {
             cachedValues.lock.lock()
             defer { cachedValues.lock.unlock() }
             let cacheKey = CachedValues.CacheKey(id: TypeIdentifier(key), context: context)
-            // Point-Free's rule: a dependency is prepared once, and not after it was read. The root says whether it
-            // was read; `cached` says which preparation set it.
             let preparation = cachedValues.cached[cacheKey]?.preparationID
             guard
                 (preparation == nil && !cachedValues.keeps(Key.self, cacheKey: cacheKey))
@@ -330,35 +222,18 @@ public struct DependencyValues: Sendable {
         }
     }
 
-    /// A collection of "live" dependencies.
-    ///
-    /// A useful starting point for working with live dependencies.
-    ///
-    /// For example, if you want to write a test that exercises your application's live dependencies
-    /// (rather than its test dependencies, which is the default), you can override the test's
-    /// dependencies with a live value:
-    ///
-    /// ```swift
-    /// func testLiveDependencies() {
-    ///   withDependencies { $0 = .live } operation: {
-    ///     // Make assertions using live dependencies...
-    ///   }
-    /// }
-    /// ```
     public static var live: Self {
         var values = Self()
         values.context = .live
         return values
     }
 
-    /// A collection of "preview" dependencies.
     public static var preview: Self {
         var values = Self()
         values.context = .preview
         return values
     }
 
-    /// A collection of "test" dependencies.
     public static var test: Self {
         var values = Self()
         values.context = .test
@@ -384,7 +259,6 @@ public struct DependencyValues: Sendable {
     }
 }
 
-/// Registers, once, the observer that resets the cache when an XCTest case starts.
 private let testObserver: Void = {
     #if _runtime(_ObjC)
         DispatchQueue.mainASAP {
@@ -471,10 +345,13 @@ private let defaultContext: DependencyContext = {
     switch value {
     case "live":
         return .live
+
     case "preview":
         return .preview
+
     case "test":
         return .test
+
     default:
         reportIssue(
             """
@@ -490,11 +367,10 @@ private let defaultContext: DependencyContext = {
 
 @_spi(Internals)
 public final class CachedValues: @unchecked Sendable {
-    public struct CacheKey: Hashable, Sendable {
+    @frozen public struct CacheKey: Hashable, Sendable {
         let id: TypeIdentifier
         let context: DependencyContext
         let testIdentifier: TestContext.Testing.Test.ID?
-        /// A root that rule.codes' code bound around this read, such as the root of its `.dependencies` trait.
         let root: ObjectIdentifier?
 
         init(id: TypeIdentifier, context: DependencyContext) {
@@ -504,18 +380,18 @@ public final class CachedValues: @unchecked Sendable {
             switch TestContext.current {
             case .swiftTesting(.some(let testing)):
                 self.testIdentifier = testing.test.id
+
             default:
                 self.testIdentifier = nil
             }
         }
     }
 
-    /// The key of rule.codes' `Dependency` under which a `DependencyValues` holds its cache.
     enum Key: __Dependency.Key {
         static let liveValue = CachedValues()
     }
 
-    public struct CachedValue {
+    @frozen public struct CachedValue {
         let preparationID: Foundation.UUID?
     }
 
@@ -524,9 +400,6 @@ public final class CachedValues: @unchecked Sendable {
     enum Preview {}
     enum Test {}
 
-    /// A key of rule.codes' `Dependency` for a Point-Free key. With `Scoped` it holds the value a scope set. With a
-    /// context it holds the prepared value or the default in that context: the root keeps what its witness gives,
-    /// so Point-Free's default is evaluated once for each root.
     enum Slot<Key: TestDependencyKey, Context>: __Dependency.Key {
         static var liveValue: Key.Value {
             ((Key.self as? any DependencyKey.Type)?.liveValue as? Key.Value) ?? Key.testValue
@@ -535,21 +408,16 @@ public final class CachedValues: @unchecked Sendable {
         static var testValue: Key.Value { Key.testValue }
     }
 
-    /// The root this cache bound for a read or a scope. A root in use that is neither this one nor the root of the
-    /// process was bound by rule.codes' code.
     @TaskLocal static var own: __DependencyContext.Root?
 
-    /// The root that rule.codes' code bound, if any: Point-Free-style code inside it reads and prepares there.
     static var bound: __DependencyContext.Root? {
         let root = __DependencyContext.root
         return root === __DependencyContext.Root.process || root === own ? nil : root
     }
 
     public let lock = NSRecursiveLock()
-    /// Which preparation set a dependency. A root says whether a dependency was read.
     public var cached = [CacheKey: CachedValue]()
     private var roots = [TestContext.Testing.Test.ID?: __DependencyContext.Root]()
-    /// The roots of rule.codes' code that hold a value this cache prepared, kept alive for `cached`.
     private var prepared = [ObjectIdentifier: __DependencyContext.Root]()
 
     public func resetCache() {
@@ -576,7 +444,6 @@ public final class CachedValues: @unchecked Sendable {
         return root
     }
 
-    /// Runs the operation with the root in use for rule.codes' `Dependency`.
     fileprivate func rooted<R>(_ cacheKey: CacheKey, _ operation: () throws -> R) rethrows -> R {
         let root = root(for: cacheKey)
         guard cacheKey.root == nil else { return try operation() }
@@ -692,12 +559,8 @@ public final class CachedValues: @unchecked Sendable {
                 }
             #endif
 
-            // The default is evaluated in the scope of its reader, as Point-Free's is: a default that reads another
-            // dependency reads the reader's override of it.
             var values = __Dependency.Scope.current
             values.mode = context.mode
-            // A default that is first read during a preparation belongs to it, so the same preparation may still
-            // set the dependency.
             let isFirstRead =
                 DependencyValues.isPreparing && cached[cacheKey] == nil && !keeps(Key.self, cacheKey: cacheKey)
             let value = rooted(cacheKey) {
@@ -733,6 +596,7 @@ extension DependencyContext {
     }
 }
 
+@usableFromInline
 struct TypeIdentifier: Hashable {
     let id: ObjectIdentifier
     #if DEBUG
@@ -746,22 +610,20 @@ struct TypeIdentifier: Hashable {
         #endif
     }
 
+    @usableFromInline
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id
     }
 
+    @usableFromInline
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
     }
 }
 
-/// The scope of `DependencyValues._current`: `Dependency.Scope` in rule.codes. `withValue` has the shape of
-/// `TaskLocal.withValue`, which Point-Free's code calls on `$_current`.
 struct _Current: Sendable {
     func get() -> DependencyValues {
         _ = testObserver
-        // The mode of the values is the mode a scope chose, and `nil` where none did: the context is then the
-        // prepared or the detected one.
         var storage = __Dependency.Scope.current
         storage.mode = __Dependency.Scope.chosen
         return DependencyValues(storage: storage)
@@ -806,8 +668,6 @@ struct _Current: Sendable {
 }
 
 extension DependencyValues {
-    /// What a scope of these values binds for rule.codes' code: the cache's root, unless rule.codes' code bound one,
-    /// and the context that was set. Where no context was set the mode stays the root's, which is the detected one.
     fileprivate var binding: (root: __DependencyContext.Root?, mode: __Dependency.Scope.Mode?) {
         let cachedValues = cachedValues
         cachedValues.lock.lock()
@@ -817,8 +677,6 @@ extension DependencyValues {
         if let mode = storage.mode {
             return (root, mode)
         }
-        // Values without a context inside a scope that chose one, such as `$0 = DependencyValues()`: the context is
-        // the default again, so the scope must choose it.
         guard __Dependency.Scope.chosen != nil else { return (root, nil) }
         let isRead = cachedValues.cached[cacheKey] != nil || cachedValues.keeps(DependencyContextKey.self, cacheKey: cacheKey)
         let context = isRead ? cachedValues.value(for: DependencyContextKey.self, context: defaultContext) : defaultContext

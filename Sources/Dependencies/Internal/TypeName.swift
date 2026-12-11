@@ -6,12 +6,11 @@ func typeName(_ type: Any.Type) -> String {
     if let index = name.firstIndex(of: ".") {
         name.removeSubrange(...index)
     }
-    let sanitizedName =
+    return
         name
         .replacingOccurrences(
             of: #"\(unknown context at \$[[:xdigit:]]+\)\."#,
             with: "",
             options: .regularExpression
         )
-    return sanitizedName
 }

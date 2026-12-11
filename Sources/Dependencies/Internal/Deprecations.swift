@@ -1,7 +1,5 @@
 public import ConcurrencyExtras
 
-// MARK: - Deprecated after 0.4.2
-
 extension AsyncStream {
     @available(*, deprecated, renamed: "makeStream(of:bufferingPolicy:)")
     @_documentation(visibility: private)
@@ -9,24 +7,20 @@ extension AsyncStream {
         _ elementType: Element.Type = Element.self,
         bufferingPolicy limit: Continuation.BufferingPolicy = .unbounded
     ) -> (stream: Self, continuation: Continuation) {
-        var continuation: Continuation!
-        return (Self(elementType, bufferingPolicy: limit) { continuation = $0 }, continuation)
+        Self.makeStream(of: elementType, bufferingPolicy: limit)
     }
 }
 
-extension AsyncThrowingStream where Failure == any Error {
+extension AsyncThrowingStream where Failure == any Swift.Error {
     @available(*, deprecated, renamed: "makeStream(of:throwing:bufferingPolicy:)")
     @_documentation(visibility: private)
     public static func streamWithContinuation(
         _ elementType: Element.Type = Element.self,
         bufferingPolicy limit: Continuation.BufferingPolicy = .unbounded
     ) -> (stream: Self, continuation: Continuation) {
-        var continuation: Continuation!
-        return (Self(elementType, bufferingPolicy: limit) { continuation = $0 }, continuation)
+        Self.makeStream(of: elementType, throwing: Failure.self, bufferingPolicy: limit)
     }
 }
-
-// MARK: -
 
 @available(*, deprecated)
 @_documentation(visibility: private)
@@ -75,7 +69,7 @@ extension AsyncStream where Element: Sendable {
     }
 }
 
-extension AsyncThrowingStream where Element: Sendable, Failure == any Error {
+extension AsyncThrowingStream where Element: Sendable, Failure == any Swift.Error {
     @available(
         *,
         deprecated,

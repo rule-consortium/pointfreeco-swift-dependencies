@@ -9,7 +9,7 @@ public import SwiftSyntaxMacros
     import SwiftSyntaxMacroExpansion
 #endif
 
-public enum DependencyEndpointMacro: AccessorMacro, PeerMacro {
+@frozen public enum DependencyEndpointMacro: AccessorMacro, PeerMacro {
     public static func expansion<D: DeclSyntaxProtocol, C: MacroExpansionContext>(
         of node: AttributeSyntax,
         providingAccessorsOf declaration: D,
@@ -102,7 +102,6 @@ public enum DependencyEndpointMacro: AccessorMacro, PeerMacro {
                     """
                 )
             } else if functionType.isVoid {
-                // Do nothing...
             } else if functionType.isOptional {
                 unimplementedDefault.statements.append(
                     """
@@ -204,6 +203,7 @@ extension TokenSyntax {
                 trailingTrivia: trailingTrivia,
                 presence: presence
             )
+
         default:
             return self
         }
@@ -216,7 +216,7 @@ extension PatternBindingListSyntax {
         unimplementedDefault: ClosureExprSyntax
     ) -> PatternBindingListSyntax {
         var bindings = self.map { $0 }
-        for index in 0..<bindings.count {
+        for index in bindings.indices {
             let binding = bindings[index]
             if let identifier = binding.pattern.as(IdentifierPatternSyntax.self) {
                 bindings[index] = PatternBindingSyntax(
@@ -248,9 +248,11 @@ extension DeclModifierListSyntax {
                     switch keyword {
                     case .fileprivate, .private, .internal, .package, .public:
                         return false
+
                     default:
                         return true
                     }
+
                 default:
                     return true
                 }
@@ -388,7 +390,7 @@ extension TupleTypeElementSyntax {
     }
 }
 
-public struct DependencyEndpointIgnoredMacro: AccessorMacro {
+@frozen public struct DependencyEndpointIgnoredMacro: AccessorMacro {
     public static func expansion<
         Context: MacroExpansionContext,
         Declaration: DeclSyntaxProtocol

@@ -16,8 +16,7 @@ public func _reportIssue(
     )
 }
 
-/// The error thrown by "unimplemented" closures produced by ``DependencyEndpoint(method:)``
-public struct Unimplemented: Error {
+@frozen public struct Unimplemented: Swift.Error {
     let endpoint: String
 
     public init(_ endpoint: String) {

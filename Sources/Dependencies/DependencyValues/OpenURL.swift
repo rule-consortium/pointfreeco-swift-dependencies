@@ -4,7 +4,6 @@
     import SwiftUI
 
     extension DependencyValues {
-        /// A dependency that opens a URL.
         @available(iOS 14, macOS 11, tvOS 14, watchOS 7, *)
         public var openURL: OpenURLEffect {
             get { self[OpenURLKey.self] }
@@ -14,6 +13,18 @@
 
     @available(iOS 14, macOS 11, tvOS 14, watchOS 7, *)
     private enum OpenURLKey: DependencyKey {
+    }
+
+    @frozen public struct OpenURLEffect: Sendable {
+        private let handler: @Sendable (URL) async -> Bool
+
+        public init(handler: @escaping @Sendable (URL) async -> Bool) {
+            self.handler = handler
+        }
+    }
+
+    @available(iOS 14, macOS 11, tvOS 14, watchOS 7, *)
+    extension OpenURLKey {
         static let liveValue = OpenURLEffect { url in
             let stream = AsyncStream<Bool> { continuation in
                 let task = Task { @MainActor in
@@ -40,12 +51,7 @@
         }
     }
 
-    public struct OpenURLEffect: Sendable {
-        private let handler: @Sendable (URL) async -> Bool
-
-        public init(handler: @escaping @Sendable (URL) async -> Bool) {
-            self.handler = handler
-        }
+    extension OpenURLEffect {
 
         @available(watchOS, unavailable)
         @discardableResult
