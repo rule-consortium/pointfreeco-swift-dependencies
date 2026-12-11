@@ -6,7 +6,7 @@ extension DependencyValues {
     }
 }
 
-@frozen public struct FireAndForget: Sendable {
+public struct FireAndForget: Sendable {
     public let operation: @Sendable (String?, TaskPriority?, @Sendable @escaping () async throws -> Void) async -> Void
 }
 

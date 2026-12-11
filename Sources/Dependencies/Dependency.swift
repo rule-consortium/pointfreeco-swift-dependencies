@@ -3,7 +3,7 @@
 #endif
 
 @propertyWrapper
-@frozen public struct Dependency<Value>: _HasInitialValues {
+public struct Dependency<Value>: _HasInitialValues {
     let initialValues: DependencyValues = DependencyValues._current
     private var installValues: DependencyValues?
     #if canImport(SwiftUI)

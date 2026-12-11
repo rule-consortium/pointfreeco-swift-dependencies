@@ -319,7 +319,7 @@ public func withEscapedDependencies<R>(
 }
 
 extension DependencyValues {
-    @frozen public struct Continuation: Sendable {
+    public struct Continuation: Sendable {
         let dependencies = DependencyValues._current
 
         public func yield<R>(_ operation: () throws -> R) rethrows -> R {

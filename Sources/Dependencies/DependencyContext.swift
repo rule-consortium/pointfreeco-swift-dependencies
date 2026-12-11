@@ -1,4 +1,4 @@
-@frozen public enum DependencyContext: Sendable {
+public enum DependencyContext: Sendable {
     case live
 
     case preview

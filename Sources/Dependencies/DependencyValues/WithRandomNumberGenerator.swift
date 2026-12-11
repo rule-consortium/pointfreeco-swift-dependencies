@@ -12,7 +12,7 @@ extension DependencyValues {
     }
 }
 
-@frozen public struct WithRandomNumberGenerator: Sendable {
+public struct WithRandomNumberGenerator: Sendable {
     private let generator: LockIsolated<any RandomNumberGenerator & Sendable>
 
     public init(_ generator: some RandomNumberGenerator & Sendable) {

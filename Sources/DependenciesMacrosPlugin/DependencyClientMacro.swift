@@ -8,7 +8,7 @@ public import SwiftSyntaxMacros
     import SwiftSyntaxMacroExpansion
 #endif
 
-@frozen public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
+public enum DependencyClientMacro: MemberAttributeMacro, MemberMacro {
     public static func expansion<D: DeclGroupSyntax, M: DeclSyntaxProtocol, C: MacroExpansionContext>(
         of node: AttributeSyntax,
         attachedTo declaration: D,

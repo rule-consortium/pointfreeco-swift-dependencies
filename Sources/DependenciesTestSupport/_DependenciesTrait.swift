@@ -5,7 +5,7 @@
 
     #if compiler(>=6.1)
         @_documentation(visibility: private)
-        @frozen public struct _DependenciesTrait: TestScoping, TestTrait, SuiteTrait {
+        public struct _DependenciesTrait: TestScoping, TestTrait, SuiteTrait {
             let updateValues: @Sendable (inout DependencyValues) async throws -> Void
 
             @TaskLocal static var isRoot = true
@@ -57,7 +57,7 @@
         }
     #else
         @_documentation(visibility: private)
-        @frozen public struct _DependenciesTrait: Sendable {
+        public struct _DependenciesTrait: Sendable {
             package let updateValues: @Sendable (inout DependencyValues) throws -> Void
 
             package init(_ updateValues: @escaping @Sendable (inout DependencyValues) throws -> Void) {

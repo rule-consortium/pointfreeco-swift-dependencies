@@ -39,8 +39,6 @@ public import IssueReporting
     }
 #endif
 
-// swift-linter:disable:next unfrozen public type
-// REASON: its storage is Dependency.Values of rule.codes, which this module imports internally.
 public struct DependencyValues: Sendable {
     public static var _current: DependencyValues {
         _Current().get()
@@ -367,7 +365,7 @@ private let defaultContext: DependencyContext = {
 
 @_spi(Internals)
 public final class CachedValues: @unchecked Sendable {
-    @frozen public struct CacheKey: Hashable, Sendable {
+    public struct CacheKey: Hashable, Sendable {
         let id: TypeIdentifier
         let context: DependencyContext
         let testIdentifier: TestContext.Testing.Test.ID?
@@ -391,7 +389,7 @@ public final class CachedValues: @unchecked Sendable {
         static let liveValue = CachedValues()
     }
 
-    @frozen public struct CachedValue {
+    public struct CachedValue {
         let preparationID: Foundation.UUID?
     }
 
@@ -596,7 +594,6 @@ extension DependencyContext {
     }
 }
 
-@usableFromInline
 struct TypeIdentifier: Hashable {
     let id: ObjectIdentifier
     #if DEBUG
@@ -610,12 +607,10 @@ struct TypeIdentifier: Hashable {
         #endif
     }
 
-    @usableFromInline
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id
     }
 
-    @usableFromInline
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
     }

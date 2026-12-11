@@ -3,7 +3,7 @@ public import SwiftSyntax
 import SwiftSyntaxBuilder
 public import SwiftSyntaxMacros
 
-@frozen public enum DependencyEntryMacro {}
+public enum DependencyEntryMacro {}
 
 extension DependencyEntryMacro: AccessorMacro {
     public static func expansion(
@@ -373,7 +373,7 @@ private func sendableCheck(
     ]
 }
 
-@frozen public enum DependencyEntryIsolationCheckMacro {}
+public enum DependencyEntryIsolationCheckMacro {}
 
 extension DependencyEntryIsolationCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -384,7 +384,7 @@ extension DependencyEntryIsolationCheckMacro: DeclarationMacro {
     }
 }
 
-@frozen public enum DependencyEntryMainActorIsolationCheckMacro {}
+public enum DependencyEntryMainActorIsolationCheckMacro {}
 
 extension DependencyEntryMainActorIsolationCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -403,7 +403,7 @@ extension DependencyEntryMainActorIsolationCheckMacro: DeclarationMacro {
     }
 }
 
-@frozen public enum DependencyClientMainActorCheckMacro {}
+public enum DependencyClientMainActorCheckMacro {}
 
 extension DependencyClientMainActorCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -422,7 +422,7 @@ extension DependencyClientMainActorCheckMacro: DeclarationMacro {
     }
 }
 
-@frozen public enum DependencyEntrySendableCheckMacro {}
+public enum DependencyEntrySendableCheckMacro {}
 
 extension DependencyEntrySendableCheckMacro: DeclarationMacro {
     public static func expansion(
@@ -441,7 +441,7 @@ extension DependencyEntrySendableCheckMacro: DeclarationMacro {
     }
 }
 
-@frozen public enum DependencyEntryDefaultValueMacro {}
+public enum DependencyEntryDefaultValueMacro {}
 
 extension DependencyEntryDefaultValueMacro: AccessorMacro {
     public static func expansion(

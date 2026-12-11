@@ -15,7 +15,7 @@
     private enum OpenURLKey: DependencyKey {
     }
 
-    @frozen public struct OpenURLEffect: Sendable {
+    public struct OpenURLEffect: Sendable {
         private let handler: @Sendable (URL) async -> Bool
 
         public init(handler: @escaping @Sendable (URL) async -> Bool) {

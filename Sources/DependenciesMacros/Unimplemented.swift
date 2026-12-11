@@ -16,7 +16,7 @@ public func _reportIssue(
     )
 }
 
-@frozen public struct Unimplemented: Swift.Error {
+public struct Unimplemented: Swift.Error {
     let endpoint: String
 
     public init(_ endpoint: String) {

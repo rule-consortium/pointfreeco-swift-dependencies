@@ -13,7 +13,7 @@
         }
     }
 
-    @frozen public struct UUIDGenerator: Sendable {
+    public struct UUIDGenerator: Sendable {
         private let generate: @Sendable () -> UUID
 
         public init(_ generate: @escaping @Sendable () -> UUID) {

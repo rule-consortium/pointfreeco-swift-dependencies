@@ -12,7 +12,7 @@
         }
     }
 
-    @frozen public struct DateGenerator: Sendable {
+    public struct DateGenerator: Sendable {
         private var generate: @Sendable () -> Date
 
         public init(_ generate: @escaping @Sendable () -> Date) {

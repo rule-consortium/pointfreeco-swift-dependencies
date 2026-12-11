@@ -9,7 +9,7 @@ public import SwiftSyntaxMacros
     import SwiftSyntaxMacroExpansion
 #endif
 
-@frozen public enum DependencyEndpointMacro: AccessorMacro, PeerMacro {
+public enum DependencyEndpointMacro: AccessorMacro, PeerMacro {
     public static func expansion<D: DeclSyntaxProtocol, C: MacroExpansionContext>(
         of node: AttributeSyntax,
         providingAccessorsOf declaration: D,
@@ -390,7 +390,7 @@ extension TupleTypeElementSyntax {
     }
 }
 
-@frozen public struct DependencyEndpointIgnoredMacro: AccessorMacro {
+public struct DependencyEndpointIgnoredMacro: AccessorMacro {
     public static func expansion<
         Context: MacroExpansionContext,
         Declaration: DeclSyntaxProtocol
