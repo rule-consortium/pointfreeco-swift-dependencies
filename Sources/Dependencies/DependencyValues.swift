@@ -304,11 +304,11 @@ private let testObserver: Void = {
                 pRegisterTestObserver = unsafeBitCast(pAddress, to: RegisterTestObserver.self)
             }
         #else
-            let hModule: UnsafeMutableRawPointer? = dlopen("libDependenciesTestObserver.so", RTLD_NOW)
-            if let hModule,
-                let pAddress = dlsym(hModule, "$s24DependenciesTestObserver08registerbC0yyyyXCF")
+            let hModule: UnsafeMutableRawPointer? = unsafe dlopen("libDependenciesTestObserver.so", RTLD_NOW)
+            if let hModule = unsafe hModule,
+                let pAddress = unsafe dlsym(hModule, "$s24DependenciesTestObserver08registerbC0yyyyXCF")
             {
-                pRegisterTestObserver = unsafeBitCast(pAddress, to: RegisterTestObserver.self)
+                pRegisterTestObserver = unsafe unsafeBitCast(pAddress, to: RegisterTestObserver.self)
             }
         #endif
         pRegisterTestObserver?({

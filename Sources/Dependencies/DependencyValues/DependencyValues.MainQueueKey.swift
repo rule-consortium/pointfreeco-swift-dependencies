@@ -1,7 +1,6 @@
 #if CombineSchedulers
-    public import CombineSchedulers
-
     #if canImport(Combine) || canImport(OpenCombineShim)
+        public import CombineSchedulers
         public import Dispatch
         import Foundation
 
