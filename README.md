@@ -36,7 +36,6 @@ No rule.codes package depends on this one.
 - A context that `prepareDependencies` sets is not the mode that rule.codes code reads: it is a prepared value of Point-Free's key. A context that `withDependencies` sets is.
 - `@_spi(Internals)`: `cachedValues.cached` holds which preparation set a dependency, not the values; the values are in the roots. Emptying `cached` by hand does not empty the roots; `resetCache()` does.
 - The floor is that of rule.codes: Swift 6.4 and macOS, iOS, tvOS, watchOS and visionOS 27. Point-Free's 1.17.2 also asks for Swift 6.4, with macOS 12, iOS 15, tvOS 15 and watchOS 9. Linux, Windows, Android and WebAssembly are not checked.
-- The test target `DependenciesMacrosPluginTests` is not built: it needs forks of swift-macro-testing and swift-snapshot-testing, which do not exist yet.
 
 ## License
 

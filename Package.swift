@@ -104,6 +104,23 @@ let package = Package(
     )
 #endif
 
+#if !os(WASI)
+    package.dependencies.append(
+        .package(url: "https://github.com/rule-forks/pointfreeco-swift-macro-testing", branch: "main")
+    )
+    package.targets.append(
+        .testTarget(
+            name: "DependenciesMacrosPluginTests",
+            dependencies: [
+                .target(name: "Dependencies"),
+                .target(name: "DependenciesMacros"),
+                .target(name: "DependenciesMacrosPlugin"),
+                .product(name: "MacroTesting", package: "pointfreeco-swift-macro-testing"),
+            ]
+        )
+    )
+#endif
+
 for target in package.targets where ![.system, .binary, .plugin, .macro, .test].contains(target.type) {
     target.swiftSettings =
         (target.swiftSettings ?? []) + [
